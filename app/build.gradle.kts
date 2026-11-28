@@ -47,7 +47,7 @@ android {
         buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
         // Luna fork: installed beside the official app, which stays installed (disabled) as the way back.
         applicationIdSuffix = ".luna"
-        versionNameSuffix = "-luna"
+        versionNameSuffix = "+luna"  // build metadata: semver comparisons with the HA integration ignore it
         // Luna server URL and this device's satellite token, given at build time (-PlunaUrl=… -PlunaToken=…),
         // never committed. Without them the app behaves like upstream.
         buildConfigField("String", "LUNA_URL", "\"${providers.gradleProperty("lunaUrl").getOrElse("")}\"")
