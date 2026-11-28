@@ -44,6 +44,7 @@ import com.msp1974.vacompanion.wyoming.WyomingInfoBuilder
 import com.msp1974.vacompanion.wyoming.WyomingPacket
 import io.github.z4kn4fein.semver.toVersion
 import kotlinx.coroutines.CoroutineScope
+import com.msp1974.vacompanion.luna.LunaVoiceSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -106,6 +107,8 @@ abstract class Satellite(var context: Context, val deviceManager: DeviceManager,
 
     private var wakeWordHandler: SatelliteWakeWorkHandler? = null
     private var audioPipeline: SatelliteAudioPipeline? = null
+    // Luna (fork): the exchange with the Luna server that replaces the pipeline, when enabled.
+    @Volatile private var lunaSession: LunaVoiceSession? = null
     private var audioPipelineLastStateChange = System.currentTimeMillis()
 
     // Consecutive automatic restarts attempted after the wake word engine failed on its own
@@ -518,6 +521,7 @@ abstract class Satellite(var context: Context, val deviceManager: DeviceManager,
 
     /** True while a pipeline is genuinely in progress: started, and neither ended nor stuck. */
     fun isResponding(): Boolean {
+        if (lunaSession != null) return true
         val pipeline = audioPipeline ?: return false
         if (pipeline.pipelineStage == PipelineStage.ENDED) return false
         // One that has sat in a stage far too long is stuck, not responding, so a new wake word
@@ -541,11 +545,33 @@ abstract class Satellite(var context: Context, val deviceManager: DeviceManager,
         )
         VacaUdpBroadcast.instance?.reportInterruption(detection.score, level)
         cancelDetectionBuffer()
+        lunaSession?.stop()
         audioPipeline?.stop()
         audioPipeline = null
         if (mediaManager.alarmPlayer.isSounding()) {
             handleAlarmAction(false)
         }
+    }
+
+    /**
+     * Luna (fork): one exchange with the Luna server in place of the Assist pipeline. If the
+     * server can't take the call (unreachable, busy, out of daily time), the request goes to the
+     * Assist pipeline instead, with the audio kept since the wake word.
+     */
+    private fun startLunaSession(eventId: Long, buffer: DetectionBuffer?) {
+        lunaSession?.stop()
+        val frames = buffer?.frames ?: microphone.audio
+        lunaSession = LunaVoiceSession(scope, config.lunaUrl, config.lunaToken, frames, mediaManager.voicePlayer) { reason, failedToStart ->
+            lunaSession = null
+            if (failedToStart) {
+                Timber.w("Luna unavailable ($reason), using the Assist pipeline")
+                startAudioPipeline(PipelineStartMode.WAKE_WORD_DETECTED, eventId, buffer)
+                return@LunaVoiceSession
+            }
+            cancelDetectionBuffer()
+            // This device ducked the others when it won arbitration: unduck them.
+            config.eventBroadcaster.notifyEvent(Event(VacaUdpBroadcast.EVENT_PIPELINE_COMPLETED, "", ""))
+        }.also { it.start() }
     }
 
     suspend fun handleWakeWordDetection(detection: WakeWordEngineProvider.WakeWordDetection) {
@@ -598,8 +624,12 @@ abstract class Satellite(var context: Context, val deviceManager: DeviceManager,
                 config.screenSaver = false
             }
             audioLogManager.onWakeWordDetected(detection.timestamp, detection.wakeWord, detection.score, level)
-            startAudioPipeline(PipelineStartMode.WAKE_WORD_DETECTED, detection.timestamp, buffer)
-            buffer = null // the pipeline owns it now
+            if (config.lunaEnabled && config.lunaUrl.isNotEmpty() && config.lunaToken.isNotEmpty()) {
+                startLunaSession(detection.timestamp, buffer)
+            } else {
+                startAudioPipeline(PipelineStartMode.WAKE_WORD_DETECTED, detection.timestamp, buffer)
+            }
+            buffer = null // the pipeline (or the Luna session) owns it now
         } finally {
             arbitratingWakeWord = false
             buffer?.let {
@@ -781,6 +811,7 @@ abstract class Satellite(var context: Context, val deviceManager: DeviceManager,
     }
 
     fun stopAudioPipeline() {
+        lunaSession?.stop()
         audioPipeline?.stop()
         audioPipeline = null
     }

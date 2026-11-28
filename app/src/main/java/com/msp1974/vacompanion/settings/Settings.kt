@@ -1,5 +1,6 @@
 package com.msp1974.vacompanion.settings
 
+import com.msp1974.vacompanion.BuildConfig
 import com.msp1974.vacompanion.audio.MicGate
 import com.msp1974.vacompanion.audio.MicLevelMonitor
 import com.msp1974.vacompanion.audio.WakeLevelCalibration
@@ -186,6 +187,20 @@ class APPConfig @Inject constructor(val context: Context) {
     var duckingVolume: Int by Delegates.observable(DEFAULT_DUCKING_VOLUME) { property, oldValue, newValue ->
         onValueChangedListener(property, oldValue, newValue)
     }
+
+    // Luna (fork): after the wake word, talk to the Luna server instead of the Assist pipeline.
+    // Defaults come from the build (gradle properties lunaUrl / lunaToken).
+    var lunaEnabled: Boolean
+        get() = this.sharedPrefs.getBoolean("luna_enabled", BuildConfig.LUNA_TOKEN.isNotEmpty())
+        set(value) = this.sharedPrefs.edit { putBoolean("luna_enabled", value) }
+
+    var lunaUrl: String
+        get() = this.sharedPrefs.getString("luna_url", BuildConfig.LUNA_URL) ?: ""
+        set(value) = this.sharedPrefs.edit { putString("luna_url", value.trim()) }
+
+    var lunaToken: String
+        get() = this.sharedPrefs.getString("luna_token", BuildConfig.LUNA_TOKEN) ?: ""
+        set(value) = this.sharedPrefs.edit { putString("luna_token", value.trim()) }
 
     // Home Assistant area this device is in, pushed by HA. Used to scope VACA UDP broadcasts.
     var area: String

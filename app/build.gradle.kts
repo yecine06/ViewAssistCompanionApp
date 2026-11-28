@@ -45,6 +45,14 @@ android {
         versionCode = code
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
+        // Luna fork: installed beside the official app, which stays installed (disabled) as the way back.
+        applicationIdSuffix = ".luna"
+        versionNameSuffix = "-luna"
+        // Luna server URL and this device's satellite token, given at build time (-PlunaUrl=… -PlunaToken=…),
+        // never committed. Without them the app behaves like upstream.
+        buildConfigField("String", "LUNA_URL", "\"${providers.gradleProperty("lunaUrl").getOrElse("")}\"")
+        buildConfigField("String", "LUNA_HOST_IP", "\"${providers.gradleProperty("lunaHostIp").getOrElse("")}\"")
+        buildConfigField("String", "LUNA_TOKEN", "\"${providers.gradleProperty("lunaToken").getOrElse("")}\"")
     }
 
     buildFeatures {
